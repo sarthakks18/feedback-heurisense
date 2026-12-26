@@ -209,59 +209,121 @@ function showSection(name) {
 }
 
 /* ── Upload Section ───────────────────────────────────────────────────────── */
-const dropZone = () => document.getElementById('upload-drop-zone');
+let activeMediaType = 'image';   // current tab: "image" | "video" | "audio" | "text"
+let pendingMediaB64 = null;      // base64 for image/video/audio
+let pendingTextContent = null;   // raw text for text type
 
-function handleFileSelect(e) {
-  const file = e.target.files[0];
-  if (!file) return;
-  setUploadFile(file);
+function switchMediaTab(type) {
+  activeMediaType = type;
+  // Reset any pending media when switching tabs
+  pendingMediaB64 = null;
+  pendingTextContent = null;
+  document.getElementById('start-interview-btn').disabled = true;
+
+  ['image', 'video', 'audio', 'text'].forEach(t => {
+    document.getElementById(`media-tab-${t}`).classList.toggle('active', t === type);
+    document.getElementById(`media-tab-${t}`).setAttribute('aria-selected', t === type);
+    document.getElementById(`upload-panel-${t}`).classList.toggle('hidden', t !== type);
+    // Hide previews when switching
+    const prev = document.getElementById(`upload-preview-${t}`);
+    if (prev) prev.classList.add('hidden');
+  });
 }
 
-function setUploadFile(file) {
+function handleFileSelect(e, type) {
+  const file = e.target.files[0];
+  if (!file) return;
+  setUploadFile(file, type);
+}
+
+function setUploadFile(file, type) {
   const reader = new FileReader();
   reader.onload = ev => {
-    pendingImageB64 = ev.target.result;
-    pendingImageName = file.name;
-    document.getElementById('upload-preview-img').src = pendingImageB64;
-    document.getElementById('upload-preview-name').textContent = file.name;
-    document.getElementById('upload-preview').classList.remove('hidden');
+    pendingMediaB64 = ev.target.result;
+    pendingTextContent = null;
     document.getElementById('start-interview-btn').disabled = false;
+
+    if (type === 'image') {
+      document.getElementById('upload-preview-img-image').src = pendingMediaB64;
+      document.getElementById('upload-preview-name-image').textContent = file.name;
+      document.getElementById('upload-preview-image').classList.remove('hidden');
+    } else if (type === 'video') {
+      document.getElementById('upload-preview-vid').src = pendingMediaB64;
+      document.getElementById('upload-preview-name-video').textContent = file.name;
+      document.getElementById('upload-preview-video').classList.remove('hidden');
+    } else if (type === 'audio') {
+      document.getElementById('upload-preview-aud').src = pendingMediaB64;
+      document.getElementById('upload-preview-name-audio').textContent = file.name;
+      document.getElementById('upload-preview-audio').classList.remove('hidden');
+    }
   };
   reader.readAsDataURL(file);
 }
 
-function removeUploadedImage() {
-  pendingImageB64 = null; pendingImageName = null;
-  document.getElementById('upload-preview').classList.add('hidden');
-  document.getElementById('upload-preview-img').src = '';
-  document.getElementById('upload-file-input').value = '';
-  document.getElementById('start-interview-btn').disabled = true;
+function handleTextInput() {
+  const val = document.getElementById('text-content-input').value.trim();
+  pendingTextContent = val || null;
+  pendingMediaB64 = null;
+  document.getElementById('start-interview-btn').disabled = !pendingTextContent;
 }
 
-function startInterviewWithImage() {
-  if (!pendingImageB64) return;
-  // Show attached image bar in interview
-  document.getElementById('attached-thumb').src = pendingImageB64;
-  document.getElementById('attached-name').textContent = pendingImageName || 'image';
-  document.getElementById('image-attached-bar').classList.remove('hidden');
-  // Start fresh session
+function removeUpload(type) {
+  pendingMediaB64 = null;
+  pendingTextContent = null;
+  document.getElementById('start-interview-btn').disabled = true;
+  document.getElementById(`upload-preview-${type}`).classList.add('hidden');
+  const input = document.getElementById(`upload-file-input-${type}`);
+  if (input) input.value = '';
+  if (type === 'image') document.getElementById('upload-preview-img-image').src = '';
+  if (type === 'video') document.getElementById('upload-preview-vid').src = '';
+  if (type === 'audio') document.getElementById('upload-preview-aud').src = '';
+}
+
+// Legacy shim — keep old name working just in case
+function removeUploadedImage() { removeUpload('image'); }
+
+function startInterviewWithMedia() {
+  if (!pendingMediaB64 && !pendingTextContent) return;
+
+  if (pendingMediaB64) {
+    document.getElementById('attached-thumb').src = pendingMediaB64;
+    document.getElementById('attached-name').textContent =
+      document.getElementById(`upload-preview-name-${activeMediaType}`)?.textContent || activeMediaType;
+    document.getElementById('image-attached-bar').classList.remove('hidden');
+  } else {
+    document.getElementById('image-attached-bar').classList.add('hidden');
+  }
+
+  // Store for first-message send
+  pendingImageB64 = pendingMediaB64;        // legacy compat kept for clearAttachedImage
+  pendingImageName = activeMediaType;
+
   startNewSession(true);
   showSection('interview');
 }
 
-// Drag & drop
+// Legacy shim
+function startInterviewWithImage() { startInterviewWithMedia(); }
+
+// Drag & drop setup for all three file-based panels
 document.addEventListener('DOMContentLoaded', () => {
-  const dz = document.getElementById('upload-drop-zone');
-  if (!dz) return;
-  dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('drag-over'); });
-  dz.addEventListener('dragleave', () => dz.classList.remove('drag-over'));
-  dz.addEventListener('drop', e => {
-    e.preventDefault(); dz.classList.remove('drag-over');
-    const file = e.dataTransfer.files[0];
-    if (file && file.type.startsWith('image/')) setUploadFile(file);
+  ['image', 'video', 'audio'].forEach(type => {
+    const dz = document.getElementById(`upload-drop-zone-${type}`);
+    if (!dz) return;
+    dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('drag-over'); });
+    dz.addEventListener('dragleave', () => dz.classList.remove('drag-over'));
+    dz.addEventListener('drop', e => {
+      e.preventDefault(); dz.classList.remove('drag-over');
+      const file = e.dataTransfer.files[0];
+      if (file) setUploadFile(file, type);
+    });
+    dz.addEventListener('click', e => {
+      if (e.target.tagName === 'BUTTON' || e.target.closest('button')) return;
+      document.getElementById(`upload-file-input-${type}`).click();
+    });
   });
-  dz.addEventListener('click', () => document.getElementById('upload-file-input').click());
 });
+
 
 /* ── Interview Section ────────────────────────────────────────────────────── */
 function initInterview() {
@@ -317,20 +379,29 @@ async function handleChatSubmit(e) {
   document.getElementById('send-btn').disabled = true;
   showTyping(true);
 
-  // Use image if attached (first message only)
-  const imageToSend = pendingImageB64 || null;
+  // Use media if pending (sent on first message only)
+  const mediaToSend = pendingMediaB64 || null;
+  const mediaTypeToSend = mediaToSend ? activeMediaType : null;
+  const textToSend = pendingTextContent || null;
 
   try {
     const body = {
       session_id: currentSessionId,
       message: text,
       user_id: currentUser.user_id,
-      image_base64: imageToSend,
+      // New multi-type media fields
+      media_base64: mediaToSend,
+      media_type: mediaTypeToSend,
+      text_content: textToSend,
+      // Legacy compat
+      image_base64: (mediaTypeToSend === 'image') ? mediaToSend : null,
     };
     const data = await apiFetch('/api/chat', { method: 'POST', body: JSON.stringify(body) });
 
-    // Clear image after first use
-    if (imageToSend) {
+    // Clear media after first use
+    if (mediaToSend || textToSend) {
+      pendingMediaB64 = null;
+      pendingTextContent = null;
       pendingImageB64 = null;
       clearAttachedImage();
     }

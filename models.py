@@ -6,7 +6,10 @@ from typing import Optional, List
 class ChatRequest(BaseModel):
     session_id: str
     message: str
-    image_base64: Optional[str] = None
+    image_base64: Optional[str] = None      # legacy, kept for compatibility
+    media_base64: Optional[str] = None      # base64 for image/video/audio
+    media_type: Optional[str] = None        # "image" | "video" | "audio" | "text"
+    text_content: Optional[str] = None      # raw text when media_type == "text"
     user_id: Optional[int] = None
 
 

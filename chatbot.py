@@ -96,6 +96,9 @@ def process_message(
     message: str,
     image_base64: str = None,
     user_id: int = None,
+    media_base64: str = None,
+    media_type: str = None,
+    text_content: str = None,
 ) -> str:
     db_session = get_or_create_session(session_id, user_id)
 
@@ -111,12 +114,28 @@ def process_message(
         log_message(db_session, "AI", initial_msg)
         return initial_msg
 
+    # Resolve media — prefer new fields, fall back to legacy image_base64
+    effective_media_b64 = media_base64 or image_base64
+    effective_media_type = media_type or ("image" if image_base64 else None)
+
     if message:
         log_message(db_session, "USER", message)
-    elif image_base64:
-        log_message(db_session, "USER", "[User uploaded an image]")
+    elif effective_media_b64 or text_content:
+        type_labels = {
+            "image": "[User uploaded an image]",
+            "video": "[User uploaded a video]",
+            "audio": "[User uploaded an audio file]",
+            "text":  f"[User submitted text for feedback]: {text_content[:300] if text_content else ''}",
+        }
+        label = type_labels.get(effective_media_type, "[User uploaded a file]")
+        log_message(db_session, "USER", label)
 
-    ai_response = generate_heurisense_response(db_session.logs, image_base64)
+    ai_response = generate_heurisense_response(
+        db_session.logs,
+        media_base64=effective_media_b64,
+        media_type=effective_media_type,
+        text_content=text_content,
+    )
     log_message(db_session, "AI", ai_response)
 
     end_phrases = [

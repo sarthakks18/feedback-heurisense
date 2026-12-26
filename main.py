@@ -60,6 +60,9 @@ async def chat(request: ChatRequest):
         request.message,
         request.image_base64,
         request.user_id,
+        media_base64=request.media_base64,
+        media_type=request.media_type,
+        text_content=request.text_content,
     )
     return ChatResponse(session_id=request.session_id, message=response_text)
 

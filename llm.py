@@ -81,8 +81,18 @@ Follow this flow smoothly:
 7. Suggestions for Improvement
 8. Closing Summary — End with: "Thank you for your feedback! Your responses have been recorded and will help us improve."
 
-# Image Analysis
-If the user uploaded an image, analyze it visually and reference its contents naturally to initiate relevant feedback questions about what you observe.
+# Media Analysis (use ONLY the section that matches what the user uploaded)
+## Image
+If the user uploaded an IMAGE, analyze it visually and reference its specific visual contents (colors, composition, quality, artifacts) to initiate relevant feedback questions.
+
+## Video
+If the user uploaded a VIDEO, analyze the frames, motion, audio track (if present), pacing, and overall quality. Reference specific scenes or moments you observe to frame your feedback questions.
+
+## Audio
+If the user uploaded an AUDIO file, analyze clarity, tone, pacing, background noise, and any speech content. Reference specific parts of what you heard to guide feedback questions.
+
+## Text
+If the user submitted TEXT output from an AI system, read it carefully and reference specific phrases, structure, tone, and content quality to initiate targeted feedback questions.
 
 # Output Style
 - Keep responses under 3 sentences
@@ -92,18 +102,40 @@ If the user uploaded an image, analyze it visually and reference its contents na
 """
 
 
-def generate_heurisense_response(logs: list, image_base64: str = None) -> str:
+def generate_heurisense_response(
+    logs: list,
+    image_base64: str = None,   # legacy
+    media_base64: str = None,
+    media_type: str = None,
+    text_content: str = None,
+) -> str:
     """Generate next conversation turn using HeuriSense master prompt."""
+    # Resolve legacy image_base64 fallback
+    if image_base64 and not media_base64:
+        media_base64 = image_base64
+        media_type = "image"
+
     conversation_text = ""
     for log in logs:
         conversation_text += f"{log.role}: {log.message}\n"
+
+    # Build media-type-specific instruction suffix
+    media_instruction = ""
+    if media_type == "image":
+        media_instruction = "The user has provided an IMAGE. Analyze it visually and reference its contents naturally."
+    elif media_type == "video":
+        media_instruction = "The user has provided a VIDEO. Analyze its frames, motion, quality, and any audio to reference specific moments naturally."
+    elif media_type == "audio":
+        media_instruction = "The user has provided an AUDIO file. Analyze clarity, tone, speech content, and quality, referencing specific parts naturally."
+    elif media_type == "text" and text_content:
+        media_instruction = f"The user has submitted the following TEXT output from an AI system for feedback:\n---\n{text_content}\n---\nRead it carefully and reference its content, structure, and quality in your questions."
 
     prompt = f"""
 {HEURISENSE_MASTER_PROMPT}
 
 READ THE CHAT HISTORY BELOW.
 Determine what stage of the conversation you are in, and generate the next MOST APPROPRIATE message.
-If the user provided an image, analyze it and reference its contents naturally.
+{media_instruction}
 
 CHAT HISTORY:
 {conversation_text}
@@ -113,18 +145,21 @@ Output ONLY your next message. Do not include any prefix like "AI:" or "HeuriSen
 
     contents = [prompt]
 
-    if image_base64:
+    # Attach binary media (image / video / audio)
+    if media_base64 and media_type in ("image", "video", "audio"):
         try:
-            if "," in image_base64:
-                format_str, data_str = image_base64.split(",", 1)
+            if "," in media_base64:
+                format_str, data_str = media_base64.split(",", 1)
                 mime_type = format_str.split(":")[1].split(";")[0]
             else:
-                data_str = image_base64
-                mime_type = "image/jpeg"
-            image_bytes = base64.b64decode(data_str)
-            contents.append(types.Part.from_bytes(data=image_bytes, mime_type=mime_type))
+                data_str = media_base64
+                # Fallback mime types per media category
+                fallbacks = {"image": "image/jpeg", "video": "video/mp4", "audio": "audio/wav"}
+                mime_type = fallbacks.get(media_type, "application/octet-stream")
+            media_bytes = base64.b64decode(data_str)
+            contents.append(types.Part.from_bytes(data=media_bytes, mime_type=mime_type))
         except Exception as e:
-            print(f"Image decode error: {e}")
+            print(f"Media decode error ({media_type}): {e}")
 
     try:
         response = client.models.generate_content(model=MODEL, contents=contents)
